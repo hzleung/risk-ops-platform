@@ -31,8 +31,8 @@
           "budgets": [
             {
               "type": "initial",
-              "maximumWarning": "500kb",
-              "maximumError": "1mb"
+              "maximumWarning": "350kb",
+              "maximumError": "500kb"
             },
             {
               "type": "anyComponentStyle",
@@ -53,6 +53,9 @@
     "serve": {
       "continuous": true,
       "executor": "@angular/build:dev-server",
+      "options": {
+        "proxyConfig": "apps/risk-ops/proxy.conf.json"
+      },
       "configurations": {
         "production": {
           "buildTarget": "risk-ops:build:production"

@@ -1,0 +1,10 @@
+{
+  "name": "cases-api",
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "libs/server/cases-api/src",
+  "projectType": "library",
+  "tags": [
+    "scope:server"
+  ],
+  "targets": {}
+}

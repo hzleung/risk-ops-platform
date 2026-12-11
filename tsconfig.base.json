@@ -13,7 +13,18 @@
     "lib": ["es2020", "dom"],
     "skipLibCheck": true,
     "skipDefaultLibCheck": true,
-    "paths": {}
+    "paths": {
+      "@risk-ops/core": ["./libs/core/src/index.ts"],
+      "@risk-ops/shared-ui": ["./libs/shared/ui/src/index.ts"],
+      "@risk-ops/shared-data-access": [
+        "./libs/shared/data-access/src/index.ts"
+      ],
+      "@risk-ops/features-cases": ["./libs/features/cases/src/index.ts"],
+      "@risk-ops/features-dashboard": [
+        "./libs/features/dashboard/src/index.ts"
+      ],
+      "@risk-ops/cases-api": ["./libs/server/cases-api/src/index.ts"]
+    }
   },
   "exclude": ["node_modules", "tmp"]
 }

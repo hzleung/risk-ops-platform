@@ -2,7 +2,17 @@
   "name": "@risk-ops-platform/source",
   "version": "0.0.0",
   "license": "MIT",
-  "scripts": {},
+  "scripts": {
+    "dev": "nx serve risk-ops",
+    "dev:api": "nx serve risk-ops-api",
+    "dev:all": "nx run-many -t serve --projects=risk-ops,risk-ops-api",
+    "build": "nx build risk-ops",
+    "build:prod": "nx build risk-ops --configuration=production",
+    "test": "nx test risk-ops",
+    "test:e2e": "nx e2e risk-ops-e2e --project=chromium",
+    "lint": "nx lint risk-ops",
+    "lint:all": "nx run-many -t lint"
+  },
   "private": true,
   "dependencies": {
     "@angular-devkit/build-angular": "~21.2.0",
@@ -14,6 +24,7 @@
     "@angular/platform-server": "~21.2.0",
     "@angular/router": "~21.2.0",
     "@angular/ssr": "~21.2.0",
+    "@ngrx/signals": "^21.1.1",
     "express": "^4.21.2",
     "rxjs": "~7.8.0"
   },

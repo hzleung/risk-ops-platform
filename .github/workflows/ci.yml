@@ -1,0 +1,104 @@
+# CI：每次 push 到 main 和每个 PR 都跑两条线，并行执行、互不等待。
+# quality = lint（9 个项目）+ 单测 + 生产构建（含性能预算门禁）；
+# e2e = 真浏览器跑 Playwright 8 个用例（只跑 chromium，和本地一致）。
+# 任一线红了，PR 上就看得见，不用等合并后才发现。
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# 同一分支连续 push 时，取消上一轮还没跑完的 CI，只看最新提交的结果
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# 最小权限：CI 只读代码，不需要写仓库
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Lint + Unit + Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # Node 24 和 Dockerfile 的 node:24-alpine 对齐，
+      # 本地、CI、生产镜像三个环境同一个大版本
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      # npm ci 按 package-lock.json 精确安装，不改锁文件；
+      # 锁文件和 package.json 对不上时这里直接失败，逼着本地先同步
+      - run: npm ci
+
+      # Nx 任务缓存：lint/test/build 结果按内容哈希缓存，
+      # 没改过的项目直接命中，不重跑
+      - uses: actions/cache@v4
+        with:
+          path: .nx/cache
+          key: nx-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            nx-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+
+      - name: Lint（全部 9 个项目）
+        run: npm run lint:all
+
+      - name: Unit tests
+        run: npm test
+
+      # 生产构建带性能预算（initial 350kb/500kb），超了这一步红
+      - name: Production build
+        run: npm run build:prod
+
+  e2e:
+    name: E2E (Playwright, chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      # Playwright 浏览器二进制单独缓存，锁文件不变就不重下
+      - uses: actions/cache@v4
+        id: playwright-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      # 只装 chromium（和本地 test:e2e 一致）；--with-deps 装系统依赖，
+      # 缓存命中时只补系统依赖、跳过浏览器下载
+      - name: Install Playwright chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      - name: Install Playwright system deps only
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+
+      # playwright.config.ts 的 webServer 会自己起 API（3333）和前端（4200），
+      # CI 里 reuseExistingServer 为 false，保证测的是本次提交的代码
+      - name: Run E2E
+        run: npm run test:e2e
+
+      # 失败时把 HTML 报告和 trace 传上来，下载下来就能看哪一步挂的
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            dist/.playwright/apps/risk-ops-e2e/playwright-report
+            dist/.playwright/apps/risk-ops-e2e/test-output
+          retention-days: 7

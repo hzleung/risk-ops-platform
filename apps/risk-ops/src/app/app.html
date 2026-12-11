@@ -1,2 +1,20 @@
-<app-nx-welcome></app-nx-welcome>
-<router-outlet></router-outlet>
+<header class="topbar">
+  <h1>{{ title() }}</h1>
+  <nav>
+    <a routerLink="/dashboard" routerLinkActive="active">工作台</a>
+    <a routerLink="/cases" routerLinkActive="active">案件列表</a>
+    <ng-container *appFeatureFlag="'auditLog'">
+      <a *appHasPermission="'audit.view'" routerLink="/audit" routerLinkActive="active">审计日志</a>
+    </ng-container>
+  </nav>
+  <label>角色（演示切换）
+    <select [value]="auth.currentRole()" (change)="onRoleChange($event)">
+      @for (r of auth.roles; track r) {
+      <option [value]="r">{{ r }}</option>
+      }
+    </select>
+  </label>
+</header>
+<main class="content">
+  <router-outlet />
+</main>

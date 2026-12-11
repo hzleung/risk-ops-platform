@@ -1,101 +1,205 @@
-# RiskOpsPlatform
+# Risk Ops Platform
 
-<a alt="Nx logo" href="https://nx.dev" target="_blank" rel="noreferrer"><img src="https://raw.githubusercontent.com/nrwl/nx/master/images/nx-logo.png" width="45"></a>
+A large-company-style Angular monorepo: a risk operations workbench
+(Risk-Compliance / CIB domain) built to practice production-grade Angular —
+domain-driven libraries, a single signal store, RBAC with an audit trail,
+remote config with feature flags, a real HTTP API, SSR with server-side
+data fetching, and a test pyramid with enforced performance budgets.
 
-✨ Your new, shiny [Nx workspace](https://nx.dev) is ready ✨.
+> Status: the app talks to a **real HTTP API** (Express, in this repo).
+> Data lives in the API process's memory (8 seed cases) and resets when
+> the API restarts — no database or domain needed for local development.
+> The frontend only ever calls relative `/api` URLs; how those reach the
+> API depends on the environment (see below).
 
-[Learn more about this workspace setup and its capabilities](https://nx.dev/getting-started/tutorials/angular-monorepo-tutorial?utm_source=nx_project&amp;utm_medium=readme&amp;utm_campaign=nx_projects) or run `npx nx graph` to visually explore what was created. Now, let's get you up to speed!
+## Tech stack
 
-## Run tasks
+| Layer     | Choice                                                                                    |
+| --------- | ----------------------------------------------------------------------------------------- |
+| Framework | Angular 21 (standalone, zoneless, OnPush)                                                 |
+| Monorepo  | Nx 22                                                                                     |
+| State     | NgRx Signals Store (`@ngrx/signals`) — single source of truth                             |
+| Async     | RxJS 7 (retry, `switchMap`, debounced search)                                             |
+| Backend   | Express 4 API (`libs/server/cases-api`), in-memory seed data                              |
+| Tests     | Vitest (unit) + Playwright (E2E, Chromium)                                                |
+| Rendering | SSR (server-rendered data pages) + prerendered static pages, hydration with TransferState |
+| Runtime   | Node 20.19 / 22.12 / 24, Express SSR server                                               |
 
-To run the dev server for your app, use:
+## Architecture
 
-```sh
-npx nx serve risk-ops
+```
+apps/risk-ops/            App shell: routes, top bar, role switcher (demo), SSR server
+apps/risk-ops-api/        Standalone API server for local dev (port 3333)
+apps/risk-ops-e2e/        Playwright E2E (8 cases, Chromium only)
+libs/core/                Auth, RBAC, interceptors, logger, remote config
+libs/shared/ui/           Shared directives (*appHasPermission, *appFeatureFlag)
+libs/shared/data-access/  CasesStore, CaseService (HttpClient), audit log
+libs/features/cases/      Case list / detail / create form / audit page
+libs/features/dashboard/  Dashboard (same store as the list)
+libs/server/cases-api/    Express router: the Cases API itself
 ```
 
-To create a production bundle:
+Module boundaries follow three rules:
 
-```sh
-npx nx build risk-ops
+1. **Split by reason to change, not by file type.** Risk cases, evidence
+   checks and pending items are separate domains, each with its own
+   ui / hooks / api / state.
+2. **Dependencies point one way** (ui → hooks/api). The boundary is
+   enforced by lint, not by code review.
+3. **Nothing moves into the shared layer** until at least two modules use
+   it and its shape is stable.
+
+Domain logic lives in pure TypeScript (`case.model.ts`,
+`app-config.model.ts`, `roles.ts`) with no Angular imports, so it can move
+to another framework or a micro-frontend without rewriting. Features only
+talk to each other through routing or the shared layer, never by direct
+import — the project is micro-frontend-ready, but not split yet (that is
+a deliberate later step). The backend deliberately does **not** import
+frontend code either: both sides keep their own copy of the case model
+and the state machine, aligned by the JSON contract.
+
+### API
+
+| Endpoint                      | Notes                                                |
+| ----------------------------- | ---------------------------------------------------- |
+| `GET /api/health`             | `{ ok, total }`                                      |
+| `GET /api/cases`              | List                                                 |
+| `GET /api/cases/:id`          | Detail, 404 if missing                               |
+| `POST /api/cases`             | Create; server assigns the id, validates (400)       |
+| `PATCH /api/cases/:id/status` | Transition; state machine enforced server-side (409) |
+| `POST /api/__reset`           | Dev/E2E only: restore seed data                      |
+
+Writes require an `x-user-role` header of `reviewer` or `admin`
+(otherwise 403) — the frontend auth interceptor attaches the current
+role to every request. Every request has an artificial 400 ms delay so
+loading states are visible (`API_DELAY_MS=0` disables it).
+
+How `/api` reaches the API:
+
+- **Local dev** — the API runs as its own process on port 3333
+  (`npm run dev:api`); the frontend dev server proxies `/api` to it
+  (`proxy.conf.json`). Because dev-server middleware order is not
+  guaranteed across environments, the SSR Express app _also_ forwards
+  `/api` to 3333 when it sees the request first. Either way there is
+  exactly one API instance.
+- **Docker** — `SERVE_API=true` mounts the same router on the SSR
+  server, same origin, single container.
+
+### State machine
+
+```
+pending <--> reviewing
+pending / reviewing --> closed   (closed is terminal, no reopening)
 ```
 
-To see all available targets to run for a project, run:
+The frontend uses it to decide which buttons to show; the API uses its
+own copy to make the final call (illegal transitions get 409 and are
+written to the audit log as `case.status_rejected`).
 
-```sh
-npx nx show project risk-ops
+### RBAC
+
+Roles: `analyst` (read-only), `reviewer` (create + transition),
+`admin` (also `audit.view`). Three lines of defence: the permission
+guard blocks direct URL entry, `*appHasPermission` hides the buttons,
+and the API rejects writes from read-only roles with 403. Every create /
+transition / rejected transition is written to the audit log (`/audit`,
+admin only). The top-bar role switcher is a demo stand-in for real
+login/SSO.
+
+### Config & feature flags
+
+`ConfigService` serves defaults synchronously and overlays the remote
+`public/app-config.json` in the browser (SSR render uses defaults only).
+Flags: `caseCreate`, `auditLog`. Title length rules are config-driven
+(high-risk titles ≥ 8 chars + note required, others ≥ 4). The API
+enforces the same validation rules server-side.
+
+### SSR data flow
+
+Data pages (`/dashboard`, `/cases`, `/cases/:id`) are server-rendered:
+the store fetches from the API during SSR (an interceptor rewrites
+relative `/api` URLs to the request origin), the HTML ships with real
+data, and the fetched cases ride along in TransferState so hydration
+reuses them without a second request. Static pages (create form, audit)
+are prerendered. If the API is down, the server renders the error state
+with a retry button instead of wrong numbers.
+
+## Getting started
+
+Prerequisites: Node `^20.19.0 || ^22.12.0 || ^24.0.0`, npm 10+.
+
+```bash
+npm install
+
+npm run dev:all      # frontend (4200) + API (3333) together
+npm run dev          # frontend only
+npm run dev:api      # API only
+npm run build        # development build
+npm run build:prod   # production build (budgets enforced)
+npm run test         # unit tests (Vitest, 48 tests)
+npm run test:e2e     # Playwright E2E, Chromium only (8 tests)
+npm run lint         # lint
 ```
 
-These targets are either [inferred automatically](https://nx.dev/concepts/inferred-tasks?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects) or defined in the `project.json` or `package.json` files.
+Open http://localhost:4200. Note: proxy configuration is only read when
+the dev server starts — restart `npm run dev:all` after changing
+`proxy.conf.json` or `project.json`.
 
-[More about running tasks in the docs &raquo;](https://nx.dev/features/run-tasks?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
+First E2E run needs the Playwright browser once:
 
-## Add new projects
-
-While you could add new projects to your workspace manually, you might want to leverage [Nx plugins](https://nx.dev/concepts/nx-plugins?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects) and their [code generation](https://nx.dev/features/generate-code?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects) feature.
-
-Use the plugin's generator to create new projects.
-
-To generate a new application, use:
-
-```sh
-npx nx g @nx/angular:app demo
+```bash
+npx playwright install chromium
 ```
 
-To generate a new library, use:
+Then `npm run test:e2e` starts both servers itself (Playwright
+`webServer`); each test resets the API data via `POST /api/__reset`
+first, so tests are independent of run order and leftover state.
 
-```sh
-npx nx g @nx/angular:lib mylib
+## Performance budgets
+
+Production build enforces `initial` 350 kB (warning) / 500 kB (error).
+
+## Docker
+
+Multi-stage image: build the SSR production bundle, then ship only
+production dependencies + the built output. The SSR server listens on
+`$PORT` (default 4000) and mounts the API same-origin
+(`SERVE_API=true` is baked into the image).
+
+```bash
+docker build -t risk-ops:latest .
+docker run --rm -p 4000:4000 risk-ops:latest
+# open http://localhost:4000
 ```
 
-You can use `npx nx list` to get a list of installed plugins. Then, run `npx nx list <plugin-name>` to learn about more specific capabilities of a particular plugin. Alternatively, [install Nx Console](https://nx.dev/getting-started/editor-setup?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects) to browse plugins and generators in your IDE.
+Environment variables:
 
-[Learn more about Nx plugins &raquo;](https://nx.dev/concepts/nx-plugins?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects) | [Browse the plugin registry &raquo;](https://nx.dev/plugin-registry?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
+| Variable           | Default                       | Purpose                                                                        |
+| ------------------ | ----------------------------- | ------------------------------------------------------------------------------ |
+| `PORT`             | `4000`                        | SSR server port                                                                |
+| `SERVE_API`        | unset (dev) / `true` (Docker) | Mount the API on the SSR server                                                |
+| `NG_ALLOWED_HOSTS` | `localhost,127.0.0.1`         | SSR Host-header allowlist (SSRF protection); set to your domain when deploying |
+| `API_TARGET`       | `http://localhost:3333`       | Where the dev SSR server forwards `/api`                                       |
+| `API_DELAY_MS`     | `400`                         | Artificial API latency; `0` disables                                           |
 
-## Set up CI!
+## Deploying for real
 
-### Step 1
+1. **Persistence** — swap the API's in-memory array for a database.
+   The router's endpoints and contract stay the same; the frontend
+   does not change.
+2. **Auth** — replace the demo role switcher and `x-user-role` header
+   with real login/SSO and a verified token; keep the server-side
+   permission checks.
+3. **Config** — serve `app-config.json` from your config centre, or
+   inject it at deploy time; the app already reads it at startup.
+4. **Reverse proxy / TLS** — put the container behind Nginx / your cloud
+   load balancer, terminate TLS there, and set
+   `NG_ALLOWED_HOSTS=your.domain`.
 
-To connect to Nx Cloud, run the following command:
+## Known limitations
 
-```sh
-npx nx connect
-```
-
-Connecting to Nx Cloud ensures a [fast and scalable CI](https://nx.dev/ci/intro/why-nx-cloud?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects) pipeline. It includes features such as:
-
-- [Remote caching](https://nx.dev/ci/features/remote-cache?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-- [Task distribution across multiple machines](https://nx.dev/ci/features/distribute-task-execution?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-- [Automated e2e test splitting](https://nx.dev/ci/features/split-e2e-tasks?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-- [Task flakiness detection and rerunning](https://nx.dev/ci/features/flaky-tasks?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-
-### Step 2
-
-Use the following command to configure a CI workflow for your workspace:
-
-```sh
-npx nx g ci-workflow
-```
-
-[Learn more about Nx on CI](https://nx.dev/ci/intro/ci-with-nx#ready-get-started-with-your-provider?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-
-## Install Nx Console
-
-Nx Console is an editor extension that enriches your developer experience. It lets you run tasks, generate code, and improves code autocompletion in your IDE. It is available for VSCode and IntelliJ.
-
-[Install Nx Console &raquo;](https://nx.dev/getting-started/editor-setup?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-
-## Useful links
-
-Learn more:
-
-- [Learn more about this workspace setup](https://nx.dev/getting-started/tutorials/angular-monorepo-tutorial?utm_source=nx_project&amp;utm_medium=readme&amp;utm_campaign=nx_projects)
-- [Learn about Nx on CI](https://nx.dev/ci/intro/ci-with-nx?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-- [Releasing Packages with Nx release](https://nx.dev/features/manage-releases?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-- [What are Nx plugins?](https://nx.dev/concepts/nx-plugins?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
-
-And join the Nx community:
-- [Discord](https://go.nx.dev/community)
-- [Follow us on X](https://twitter.com/nxdevtools) or [LinkedIn](https://www.linkedin.com/company/nrwl)
-- [Our Youtube channel](https://www.youtube.com/@nxdevtools)
-- [Our blog](https://nx.dev/blog?utm_source=nx_project&utm_medium=readme&utm_campaign=nx_projects)
+- API data is in memory; restarting the API resets to the 8 seed cases.
+- Audit log is client-side only (per browser session).
+- Demo auth (role switcher, role header instead of a verified token).
+- No CI pipeline yet, no error tracking / metrics.
+- Shared UI is thin; no design system, no i18n pass yet.

@@ -3,7 +3,17 @@
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "projectType": "application",
   "sourceRoot": "apps/risk-ops-e2e/src",
-  "implicitDependencies": ["risk-ops"],
-  "// targets": "to see all targets run: nx show project risk-ops-e2e --web",
-  "targets": {}
+  "implicitDependencies": [
+    "risk-ops"
+  ],
+  "targets": {
+    "e2e": {
+      "executor": "nx:run-commands",
+      "dependsOn": [],
+      "options": {
+        "command": "playwright test --project=chromium",
+        "cwd": "apps/risk-ops-e2e"
+      }
+    }
+  }
 }
