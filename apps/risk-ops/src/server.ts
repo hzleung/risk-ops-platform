@@ -14,7 +14,13 @@ const serverDistFolder = dirname(fileURLToPath(import.meta.url));
 const browserDistFolder = resolve(serverDistFolder, '../browser');
 
 const app = express();
-const angularApp = new AngularNodeAppEngine();
+// trustProxyHeaders：部署在 Render 这类反向代理后面时，
+// 真实域名/协议在 X-Forwarded-* 头里；不信任的话 SSR 拿到的
+// 请求 URL 是内网地址，Host 白名单校验和同源 API 地址都会错位。
+// 只列用到的三个头，不无条件全信任。
+const angularApp = new AngularNodeAppEngine({
+  trustProxyHeaders: ['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto'],
+});
 
 /**
  * Cases API（真实 HTTP 后端）只在 SERVE_API=true 时挂载。
