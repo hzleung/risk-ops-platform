@@ -1,4 +1,9 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  inject,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -55,6 +60,7 @@ export class CaseListComponent {
   protected readonly cases = this.store.filteredCases;
 
   protected readonly searchControl = new FormControl('', { nonNullable: true });
+  private readonly destroyRef = inject(DestroyRef);
 
   constructor() {
     // 没数据且没失败过才自动加载；失败后只靠用户点“重试”，
@@ -68,7 +74,9 @@ export class CaseListComponent {
       .pipe(
         debounceTime(300),
         distinctUntilChanged(),
-        takeUntilDestroyed(),
+        // 显式传 DestroyRef：remote 加载时不依赖注入上下文推断，
+        // 和 case-form/case-detail 的写法保持一致
+        takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((term) => this.store.setSearchTerm(term));
   }

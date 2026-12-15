@@ -1,0 +1,30 @@
+server {
+    listen ${PORT};
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # The host (different origin) loads remoteEntry.json and chunks
+    # from here at runtime: allow cross-origin reads.
+    add_header Access-Control-Allow-Origin "*" always;
+
+    # remoteEntry.json is the federation manifest: never cache it,
+    # so a new remote deploy is picked up on next page load.
+    location = /remoteEntry.json {
+        add_header Access-Control-Allow-Origin "*" always;
+        add_header Cache-Control "no-cache" always;
+        try_files $uri =404;
+    }
+
+    # Hashed chunk files are immutable.
+    location ~* \.(js|css)$ {
+        add_header Access-Control-Allow-Origin "*" always;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        try_files $uri =404;
+    }
+
+    # SPA fallback for standalone access (remote opened directly).
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

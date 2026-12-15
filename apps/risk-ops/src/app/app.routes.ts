@@ -1,12 +1,18 @@
 import { Route } from '@angular/router';
+import { loadRemoteModule } from '@angular-architects/native-federation';
 import { permissionGuard } from '@risk-ops/core';
+import { RemotePlaceholder } from './remote-placeholder';
+import { RemoteUnavailable } from './remote-unavailable';
 
-// dashboard / cases 已搬进 libs/features/*，路由从 @risk-ops/* 懒加载，
-// app 里不再放业务组件，只做组装
-// 顺序是重点：'cases/new' 必须放在 'cases/:id' 前面，
-// 否则 new 会被当成 id='new' 匹配进详情页
-// 导出名沿用脚手架的 appRoutes，app.config.ts / app.config.server.ts
-// 都是按这个名字引的
+// remote 只在浏览器加载；服务端（构建期路由提取/SSR）返回占位，
+// 否则 loadRemoteModule 在 Node 里找不到 remote 会直接报错。
+const isBrowser = typeof document !== 'undefined';
+
+// host 只保留 dashboard 和路由组装；cases 域已拆成 remote，
+// 运行时按 federation.manifest.json 里的地址加载。
+// URL 不变：/cases、/cases/new、/cases/:id、/audit 和拆分前一致。
+// 回滚开关：把 cases/audit 两条路由换回本地懒加载
+// import('@risk-ops/features-cases') 即可，业务 lib 一直都在。
 export const appRoutes: Route[] = [
   { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
   {
@@ -18,31 +24,21 @@ export const appRoutes: Route[] = [
   },
   {
     path: 'cases',
-    loadComponent: () =>
-      import('@risk-ops/features-cases').then((m) => m.CaseListComponent),
-  },
-  {
-    path: 'cases/new',
-    // 守卫 + data.permission：analyst 直接输 URL 也进不来，会被跳回 /dashboard；
-    // 列表页的“+ 新建案件”链接同时用指令藏起来，两道防线
-    canActivate: [permissionGuard],
-    data: { permission: 'cases.create' },
-    loadComponent: () =>
-      import('@risk-ops/features-cases').then((m) => m.CaseFormComponent),
-  },
-  {
-    path: 'cases/:id',
-    loadComponent: () =>
-      import('@risk-ops/features-cases').then(
-        (m) => m.CaseDetailComponent,
-      ),
+    loadChildren: () =>
+      isBrowser
+        ? loadRemoteModule('cases', './routes').then((m) => m.routes).catch(() => [{ path: '**', component: RemoteUnavailable }])
+        : Promise.resolve([{ path: '**', component: RemotePlaceholder }]),
   },
   {
     path: 'audit',
     canActivate: [permissionGuard],
     data: { permission: 'audit.view' },
     loadComponent: () =>
-      import('@risk-ops/features-cases').then((m) => m.AuditLogComponent),
+      isBrowser
+        ? loadRemoteModule('cases', './audit').then(
+          (m) => m.AuditLogComponent,
+        ).catch(() => RemoteUnavailable)
+        : Promise.resolve(RemotePlaceholder),
   },
   { path: '**', redirectTo: 'dashboard' },
 ];

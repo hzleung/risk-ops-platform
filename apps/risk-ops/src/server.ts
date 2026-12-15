@@ -80,6 +80,20 @@ if (process.env['SERVE_API'] === 'true') {
 }
 
 /**
+ * Federation manifest：remote 地址运行时注入，不写死在构建产物里。
+ * 本地开发默认 localhost:4201；生产在 Render 上设
+ * CASES_REMOTE_URL=https://<remote 服务>/remoteEntry.json。
+ * 这样换 remote 部署地址不用重新构建 host。
+ */
+app.get('/federation.manifest.json', (_req, res) => {
+  res.json({
+    cases:
+      process.env['CASES_REMOTE_URL'] ??
+      'http://localhost:4201/remoteEntry.json',
+  });
+});
+
+/**
  * Serve static files from /browser
  */
 app.use(
@@ -106,7 +120,7 @@ app.use('/**', (req, res, next) => {
  * Start the server if this module is the main entry point, or it is ran via PM2.
  * The server listens on the port defined by the `PORT` environment variable, or defaults to 4000.
  */
-if (isMainModule(import.meta.url) || process.env['pm_id']) {
+if (isMainModule(import.meta.url) || process.env['pm_id'] || process.env['SERVE_API'] === 'true') {
   const port = process.env['PORT'] || 4000;
   app.listen(port, () => {
     console.log(`Node Express server listening on http://localhost:${port}`);

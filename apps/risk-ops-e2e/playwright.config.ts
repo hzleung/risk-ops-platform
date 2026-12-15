@@ -32,6 +32,14 @@ export default defineConfig({
       cwd: workspaceRoot,
     },
     {
+      // cases remote：host 运行时按 manifest 从 4201 加载，
+      // 等 remoteEntry.json 就绪再跑用例
+      command: 'npx nx run cases-remote:serve',
+      url: 'http://localhost:4201/remoteEntry.json',
+      reuseExistingServer: !process.env['CI'],
+      cwd: workspaceRoot,
+    },
+    {
       command: 'npx nx run risk-ops:serve',
       url: 'http://localhost:4200',
       reuseExistingServer: !process.env['CI'],

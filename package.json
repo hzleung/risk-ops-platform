@@ -5,7 +5,9 @@
   "scripts": {
     "dev": "nx serve risk-ops",
     "dev:api": "nx serve risk-ops-api",
-    "dev:all": "nx run-many -t serve --projects=risk-ops,risk-ops-api",
+    "dev:risk": "nx run-many -t serve --projects=risk-ops,risk-ops-api",
+    "dev:all": "nx run-many -t serve --projects=risk-ops,risk-ops-api,cases-remote",
+    "dev:remote": "nx run cases-remote:serve",
     "build": "nx build risk-ops",
     "build:prod": "nx build risk-ops --configuration=production",
     "test": "nx test risk-ops",
@@ -16,6 +18,7 @@
   "private": true,
   "dependencies": {
     "@angular-devkit/build-angular": "~21.2.0",
+    "@angular/animations": "~21.2.0",
     "@angular/common": "~21.2.0",
     "@angular/compiler": "~21.2.0",
     "@angular/core": "~21.2.0",
@@ -25,10 +28,15 @@
     "@angular/router": "~21.2.0",
     "@angular/ssr": "~21.2.0",
     "@ngrx/signals": "^21.1.1",
+    "@softarc/native-federation-node": "^3.3.4",
+    "cors": "^2.8.5",
+    "es-module-shims": "^1.5.12",
     "express": "^4.21.2",
     "rxjs": "~7.8.0"
   },
   "devDependencies": {
+    "@angular-architects/native-federation": "^21.2.6",
+    "@angular-devkit/build-angular": "~21.2.0",
     "@angular-devkit/core": "~21.2.0",
     "@angular-devkit/schematics": "~21.2.0",
     "@angular/build": "~21.2.0",

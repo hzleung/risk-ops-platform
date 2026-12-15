@@ -1,0 +1,31 @@
+# cases-remote — micro-frontend remote image.
+#
+# Stage 1 (build): same monorepo build as the host, but only the
+# cases-remote app. Stage 2 (runtime): nginx serves the static
+# browser bundle; the host loads remoteEntry.json + chunks from
+# here at runtime (cross-origin, so nginx sends CORS headers).
+#
+# Build:   docker build -f Dockerfile.remote -t cases-remote:latest .
+# Run:     docker run --rm -p 8080:8080 cases-remote:latest
+
+FROM node:24-alpine AS build
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+RUN npm ci
+
+COPY nx.json tsconfig.base.json ./
+COPY libs ./libs
+COPY apps ./apps
+
+RUN npx nx build cases-remote --configuration=production
+
+FROM nginx:alpine AS runtime
+# Render injects $PORT; nginx template envsubst fills it in.
+ENV PORT=8080
+COPY apps/cases-remote/nginx.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=build /app/dist/apps/cases-remote/browser /usr/share/nginx/html
+
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s \
+  CMD wget -q -O /dev/null http://127.0.0.1:${PORT:-8080}/remoteEntry.json || exit 1

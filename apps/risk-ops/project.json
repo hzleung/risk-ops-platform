@@ -7,8 +7,57 @@
   "tags": [],
   "targets": {
     "build": {
+      "executor": "@angular-architects/native-federation:build",
+      "options": {
+        "ssr": true
+      },
+      "configurations": {
+        "production": {
+          "target": "risk-ops:esbuild:production"
+        },
+        "development": {
+          "target": "risk-ops:esbuild:development",
+          "dev": true
+        }
+      },
+      "defaultConfiguration": "production"
+    },
+    "serve": {
+      "executor": "@angular-architects/native-federation:build",
+      "options": {
+        "target": "risk-ops:serve-original:development",
+        "rebuildDelay": 500,
+        "dev": true,
+        "cacheExternalArtifacts": false,
+        "port": 0
+      },
+      "continuous": true
+    },
+    "lint": {
+      "executor": "@nx/eslint:lint"
+    },
+    "test": {
+      "executor": "@angular/build:unit-test",
+      "options": {
+        "watch": false,
+        "buildTarget": "risk-ops:esbuild:development"
+      }
+    },
+    "serve-static": {
+      "continuous": true,
+      "executor": "@nx/web:file-server",
+      "options": {
+        "buildTarget": "risk-ops:build",
+        "port": 4200,
+        "staticFilePath": "dist/apps/risk-ops/browser",
+        "spa": true
+      }
+    },
+    "esbuild": {
       "executor": "@angular/build:application",
-      "outputs": ["{options.outputPath}"],
+      "outputs": [
+        "{options.outputPath}"
+      ],
       "options": {
         "outputPath": "dist/apps/risk-ops",
         "browser": "apps/risk-ops/src/main.ts",
@@ -19,12 +68,17 @@
             "input": "apps/risk-ops/public"
           }
         ],
-        "styles": ["apps/risk-ops/src/styles.css"],
+        "styles": [
+          "apps/risk-ops/src/styles.css"
+        ],
         "server": "apps/risk-ops/src/main.server.ts",
         "ssr": {
           "entry": "apps/risk-ops/src/server.ts"
         },
-        "outputMode": "server"
+        "outputMode": "server",
+        "polyfills": [
+          "es-module-shims"
+        ]
       },
       "configurations": {
         "production": {
@@ -50,40 +104,22 @@
       },
       "defaultConfiguration": "production"
     },
-    "serve": {
+    "serve-original": {
       "continuous": true,
       "executor": "@angular/build:dev-server",
       "options": {
-        "proxyConfig": "apps/risk-ops/proxy.conf.json"
+        "proxyConfig": "apps/risk-ops/proxy.conf.json",
+        "port": 4200
       },
       "configurations": {
         "production": {
-          "buildTarget": "risk-ops:build:production"
+          "buildTarget": "risk-ops:esbuild:production"
         },
         "development": {
-          "buildTarget": "risk-ops:build:development"
+          "buildTarget": "risk-ops:esbuild:development"
         }
       },
       "defaultConfiguration": "development"
-    },
-    "lint": {
-      "executor": "@nx/eslint:lint"
-    },
-    "test": {
-      "executor": "@angular/build:unit-test",
-      "options": {
-        "watch": false
-      }
-    },
-    "serve-static": {
-      "continuous": true,
-      "executor": "@nx/web:file-server",
-      "options": {
-        "buildTarget": "risk-ops:build",
-        "port": 4200,
-        "staticFilePath": "dist/apps/risk-ops/browser",
-        "spa": true
-      }
     }
   }
 }
